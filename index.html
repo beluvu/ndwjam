@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Neuro — ИИ-ассистент</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="overlay" id="overlay"></div>
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <div class="logo" onclick="newChat()">
+        <div class="logo-icon">N</div>
+        <span class="logo-text">Neuro</span>
+      </div>
+    </div>
+
+    <button class="new-chat-btn" onclick="newChat()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M12 5v14M5 12h14"/>
+      </svg>
+      Новый чат
+    </button>
+
+    <div class="nav-section">
+      <div class="nav-item active" data-tab="chats" onclick="switchTab('chats')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+        </svg>
+        Чаты
+      </div>
+      <div class="nav-item" data-tab="search" onclick="switchTab('search')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+        </svg>
+        Поиск
+      </div>
+      <div class="nav-item" data-tab="library" onclick="switchTab('library')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/>
+        </svg>
+        Библиотека
+      </div>
+      <div class="nav-item" data-tab="gpts" onclick="switchTab('gpts')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5M2 12l10 5 10-5"/>
+        </svg>
+        GPTs
+      </div>
+
+      <div class="history-label">Недавние</div>
+      <div id="recentList"></div>
+    </div>
+
+    <div class="sidebar-footer">
+      <div class="user-btn">
+        <div class="avatar">Ю</div>
+        <div class="user-info">
+          <div class="user-name">Пользователь</div>
+          <div class="user-plan">Бесплатный план</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- MAIN -->
+  <main class="main">
+    <div class="topbar">
+      <div style="display:flex;align-items:center;gap:4px;">
+        <button class="menu-btn" id="menuBtn" onclick="toggleSidebar()" aria-label="Меню">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 12h18M3 6h18M3 18h18"/>
+          </svg>
+        </button>
+        <div class="model-picker">
+          <select id="modelSelect" class="model-select" aria-label="Модель"></select>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB: CHATS -->
+    <div class="tab-content active" id="tab-chats">
+      <div class="chat-area" id="chatArea">
+        <div class="welcome" id="welcome">
+          <div class="welcome-logo">N</div>
+          <h1>Чем могу помочь?</h1>
+          <p>Модели Llama, GPT-OSS и Qwen — выберите модель сверху</p>
+          <div class="suggestions">
+            <div class="suggestion" onclick="ask('Объясни, как работают трансформеры в нейросетях')">
+              Объясни трансформеры
+              <span>Как устроены современные LLM</span>
+            </div>
+            <div class="suggestion" onclick="ask('Напиши простой ToDo-приложение на React')">
+              Код на React
+              <span>ToDo-приложение с нуля</span>
+            </div>
+            <div class="suggestion" onclick="ask('Придумай 5 идей для AI-стартапа в 2026 году')">
+              Идеи для стартапа
+              <span>AI-проекты 2026</span>
+            </div>
+            <div class="suggestion" onclick="ask('Напиши короткое стихотворение про космос')">
+              Стихотворение
+              <span>Про космос и звёзды</span>
+            </div>
+          </div>
+        </div>
+        <div class="messages" id="messages"></div>
+      </div>
+
+      <div class="input-area">
+        <div class="input-wrapper">
+          <div class="file-error" id="fileError" hidden></div>
+          <div class="file-chips" id="fileChips"></div>
+          <div class="input-box">
+            <button class="attach-btn" type="button" title="Прикрепить текстовый файл" aria-label="Прикрепить файл" onclick="fileInput.click()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
+              </svg>
+            </button>
+            <textarea
+              id="input"
+              placeholder="Спросите что угодно..."
+              rows="1"
+              onkeydown="handleKey(event)"
+              oninput="autoResize(this)"
+            ></textarea>
+            <button class="send-btn" id="sendBtn" onclick="sendMessage()" disabled aria-label="Отправить">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M12 19V5M5 12l7-7 7 7"/>
+              </svg>
+            </button>
+          </div>
+          <div class="disclaimer">Neuro может ошибаться. Проверяйте важную информацию.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB: SEARCH -->
+    <div class="tab-content" id="tab-search">
+      <div class="page-center">
+        <div class="page-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="48" height="48">
+            <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+          </svg>
+        </div>
+        <h2>Поиск по чатам</h2>
+        <p class="page-desc">Найдите нужный разговор по ключевым словам</p>
+        <div class="search-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="20" height="20">
+            <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+          </svg>
+          <input type="text" placeholder="Поиск по чатам..." id="searchInput" oninput="renderSearch(this.value)" />
+        </div>
+        <div class="search-results" id="searchResults"></div>
+      </div>
+    </div>
+
+    <!-- TAB: LIBRARY -->
+    <div class="tab-content" id="tab-library">
+      <div class="page-center">
+        <div class="page-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="48" height="48">
+            <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/>
+          </svg>
+        </div>
+        <h2>Библиотека</h2>
+        <p class="page-desc">Сохранённые файлы, изображения и документы</p>
+        <div class="library-grid" id="libraryGrid"></div>
+      </div>
+    </div>
+
+    <!-- TAB: GPTs -->
+    <div class="tab-content" id="tab-gpts">
+      <div class="page-center">
+        <div class="page-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="48" height="48">
+            <path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5M2 12l10 5 10-5"/>
+          </svg>
+        </div>
+        <h2>GPTs</h2>
+        <p class="page-desc">Специализированные ассистенты под ваши задачи</p>
+        <div class="gpts-list">
+          <div class="gpt-card">
+            <div class="gpt-avatar" style="background:#2a2a2a">💻</div>
+            <div class="gpt-info">
+              <strong>Code Helper</strong>
+              <span>Помощник по программированию и отладке</span>
+            </div>
+          </div>
+          <div class="gpt-card">
+            <div class="gpt-avatar" style="background:#3a3a3a">✍️</div>
+            <div class="gpt-info">
+              <strong>Writer Pro</strong>
+              <span>Тексты, статьи, письма и сценарии</span>
+            </div>
+          </div>
+          <div class="gpt-card">
+            <div class="gpt-avatar" style="background:#1f1f1f">🎨</div>
+            <div class="gpt-info">
+              <strong>Design Muse</strong>
+              <span>Идеи, палитры и UI-концепции</span>
+            </div>
+          </div>
+          <div class="gpt-card">
+            <div class="gpt-avatar" style="background:#333">📚</div>
+            <div class="gpt-info">
+              <strong>Tutor</strong>
+              <span>Объяснения сложных тем простым языком</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <input type="file" id="fileInput" multiple hidden
+    accept=".txt,.md,.csv,.tsv,.json,.js,.jsx,.ts,.tsx,.py,.html,.htm,.css,.scss,.xml,.yaml,.yml,.log,.sql,.java,.c,.h,.cpp,.hpp,.cs,.go,.rs,.php,.rb,.sh,.ini,.toml,.vue,.svelte,.kt,.swift,.r,.tex" />
+
+  <script src="app.js"></script>
+</body>
+</html>
