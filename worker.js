@@ -1,10 +1,9 @@
-// Cloudflare Pages Function: POST /api/chat
-// Проксирует запрос в Groq (OpenAI-совместимый API) и стримит ответ обратно.
-// Секрет GROQ_API_KEY задаётся в Cloudflare: Settings → Variables and Secrets (type: Secret).
+// Worker: отдаёт статический сайт из ./public и проксирует POST /api/chat в Groq.
+// Секрет GROQ_API_KEY задаётся в Worker: Settings → Variables and Secrets (type: Secret).
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 
-// Только эти модели можно вызывать — чтобы никто не гонял через ваш ключ что-то дорогое.
+// Должен совпадать с MODELS в public/app.js
 const ALLOWED_MODELS = new Set([
   'llama-3.3-70b-versatile',
   'llama-3.1-8b-instant',
@@ -18,7 +17,7 @@ const SYSTEM_PROMPT =
   'Пиши понятно, структурированно, код оформляй блоками с указанием языка.';
 
 const MAX_MESSAGES = 30;
-const MAX_CHARS_PER_MESSAGE = 60000; // запас под текст прикреплённых файлов
+const MAX_CHARS_PER_MESSAGE = 60000;
 const MAX_OUTPUT_TOKENS = 2048;
 
 function json(status, body) {
@@ -28,13 +27,11 @@ function json(status, body) {
   });
 }
 
-export async function onRequestPost({ request, env }) {
-  // Простая защита от запросов с чужих сайтов (браузер всегда шлёт Origin при POST).
+async function handleChat(request, env) {
   const origin = request.headers.get('Origin');
   if (origin && new URL(origin).host !== new URL(request.url).host) {
     return json(403, { error: { message: 'Forbidden origin' } });
   }
-
   if (!env.GROQ_API_KEY) {
     return json(500, { error: { message: 'GROQ_API_KEY is not configured' } });
   }
@@ -80,7 +77,6 @@ export async function onRequestPost({ request, env }) {
     }),
   });
 
-  // Ошибки Groq отдаём как есть (статус и JSON), стрим — пробрасываем.
   if (!upstream.ok) {
     const text = await upstream.text();
     return new Response(text, {
@@ -91,9 +87,17 @@ export async function onRequestPost({ request, env }) {
 
   return new Response(upstream.body, {
     status: 200,
-    headers: {
-      'Content-Type': 'text/event-stream; charset=utf-8',
-      'Cache-Control': 'no-store',
-    },
+    headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store' },
   });
 }
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname === '/api/chat') {
+      if (request.method !== 'POST') return json(405, { error: { message: 'Method not allowed' } });
+      return handleChat(request, env);
+    }
+    return env.ASSETS.fetch(request);
+  },
+};
