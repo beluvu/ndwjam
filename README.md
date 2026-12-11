@@ -1,4 +1,4 @@
-# Neuro — чат на Groq (Worker + статика)
+# Ash AI — чат на Groq (Worker + статика)
 
 - `public/` — сайт (index.html, app.js, styles.css)
 - `worker.js` — отдаёт сайт и проксирует `POST /api/chat` в Groq

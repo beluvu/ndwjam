@@ -1,5 +1,5 @@
 /* ============================================
-   Neuro — Black / White / Khaki theme
+   Ash AI — Black / White / Khaki theme
    Khaki: #C3B091  |  RGB(195, 176, 145)
    ============================================ */
 
@@ -1229,3 +1229,11 @@ textarea::placeholder {
 @media (max-width: 768px) {
   .preview-frame { height: 300px; }
 }
+
+/* ========== BRAND LOGO (carrot) ========== */
+.brand-img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.logo-icon { background: transparent !important; padding: 0; overflow: hidden; }
+.welcome-logo { background: transparent !important; box-shadow: none !important; padding: 0; overflow: hidden; }
+.welcome-logo .brand-img { width: 64px; height: 64px; }
+.message.assistant .message-avatar { background: transparent; padding: 0; overflow: hidden; }
+.message.assistant .message-avatar .brand-img { width: 32px; height: 32px; }

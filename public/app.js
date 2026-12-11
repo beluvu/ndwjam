@@ -1,4 +1,4 @@
-/* Neuro — чат через /api/chat (Cloudflare Pages Function → Groq) */
+/* Ash AI — чат через /api/chat (Cloudflare Pages Function → Groq) */
 
 const CHAT_ENDPOINT = '/api/chat';
 
@@ -271,7 +271,8 @@ function addMessage(role, text, files) {
 
   const avatar = document.createElement('div');
   avatar.className = 'message-avatar';
-  avatar.textContent = role === 'user' ? 'Ю' : 'N';
+  if (role === 'user') avatar.textContent = 'Ю';
+  else avatar.innerHTML = '<img src="logo.png" alt="" class="brand-img" />';
 
   const content = document.createElement('div');
   content.className = 'message-content';
