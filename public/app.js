@@ -69,8 +69,35 @@ function saveChats() {
   store.set(CHATS_KEY, JSON.stringify(chats.slice(0, MAX_CHATS)));
 }
 
-function scrollToBottom() {
-  if (chatArea) chatArea.scrollTop = chatArea.scrollHeight;
+// Автоскролл: следим за тем, у низа ли пользователь. Если отмотал вверх — не дёргаем.
+let stickToBottom = true;
+let ignoreScrollUntil = 0;
+const jumpBtn = document.getElementById('jumpBtn');
+
+function updateJumpBtn() {
+  if (!jumpBtn) return;
+  const show = !stickToBottom && messagesEl.classList.contains('visible');
+  jumpBtn.hidden = !show;
+}
+
+chatArea.addEventListener('scroll', () => {
+  if (Date.now() < ignoreScrollUntil) return;
+  const dist = chatArea.scrollHeight - chatArea.scrollTop - chatArea.clientHeight;
+  stickToBottom = dist < 80;
+  updateJumpBtn();
+}, { passive: true });
+
+function scrollToBottom(force) {
+  if (force) stickToBottom = true;
+  if (stickToBottom) chatArea.scrollTop = chatArea.scrollHeight;
+  updateJumpBtn();
+}
+
+function jumpToBottom() {
+  stickToBottom = true;
+  ignoreScrollUntil = Date.now() + 700;
+  chatArea.scrollTo({ top: chatArea.scrollHeight, behavior: 'smooth' });
+  updateJumpBtn();
 }
 
 // Markdown с подсветкой блоков кода, кнопками «Копировать» и «Запустить» для HTML.
@@ -163,6 +190,7 @@ function switchTab(tabName) {
     el.classList.toggle('active', el.id === 'tab-' + tabName);
   });
   if (tabName === 'search') renderSearch(document.getElementById('searchInput').value);
+  updateJumpBtn();
   if (tabName === 'library') renderLibrary();
   sidebar.classList.remove('open');
   overlay.classList.remove('visible');
@@ -466,6 +494,68 @@ async function streamChat(messages, mode, onDelta, signal) {
   return finish;
 }
 
+// Печать по словам: принятый из сети текст показывается порциями, по словам.
+function createTypewriter(el) {
+  let target = '';
+  let shown = 0;
+  let timer = null;
+  let finished = false;
+  let resolveDone = null;
+  const done = new Promise(r => { resolveDone = r; });
+
+  const advance = (from, words) => {
+    let pos = from;
+    for (let w = 0; w < words && pos < target.length; w++) {
+      while (pos < target.length && /\s/.test(target[pos])) pos++;
+      while (pos < target.length && !/\s/.test(target[pos])) pos++;
+    }
+    return pos;
+  };
+
+  const render = () => {
+    const caret = (finished && shown >= target.length) ? '' : '<span class="caret"></span>';
+    el.innerHTML = (shown ? renderMarkdown(target.slice(0, shown)) : '') + caret;
+    scrollToBottom();
+  };
+
+  const tick = () => {
+    timer = null;
+    const backlog = target.length - shown;
+    if (backlog <= 0) {
+      render();
+      if (finished) resolveDone();
+      return;
+    }
+    const words = finished ? 8 : backlog > 300 ? 5 : backlog > 80 ? 2 : 1;
+    shown = advance(shown, words);
+    render();
+    timer = setTimeout(tick, finished ? 12 : 35);
+  };
+
+  const kick = () => { if (!timer) timer = setTimeout(tick, 0); };
+
+  return {
+    push(text) { target += text; kick(); },
+    finish() { finished = true; kick(); return done; },
+    stop() {
+      clearTimeout(timer); timer = null;
+      el.innerHTML = renderMarkdown(target);
+      resolveDone();
+    },
+  };
+}
+
+function delay(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(resolve, ms);
+    signal.addEventListener('abort', () => {
+      clearTimeout(t);
+      const e = new Error('aborted'); e.name = 'AbortError';
+      reject(e);
+    }, { once: true });
+  });
+}
+
 async function sendMessage() {
   if (busy) return;
   const text = input.value.trim();
@@ -478,23 +568,18 @@ async function sendMessage() {
   const chat = currentChat;
   chat.mode = currentMode;
 
-  // Текст файлов уходит модели, в интерфейсе показываем только имена.
   const files = pendingFiles.slice();
   const filesPart = files.map(f =>
     `=== Файл: ${f.name} ===\n${f.text}\n=== Конец файла: ${f.name} ===`);
   const apiContent = [...filesPart, text || 'Проанализируй прикреплённые файлы.'].join('\n\n');
-  const displayText = text;
 
-  chat.messages.push({
-    role: 'user',
-    content: displayText,
-    apiContent,
-    files: files.map(f => f.name),
-  });
+  chat.messages.push({ role: 'user', content: text, apiContent, files: files.map(f => f.name) });
   if (!chat.title) chat.title = (text || files[0].name).slice(0, 60);
   chat.updatedAt = Date.now();
+  saveChats();
 
-  addMessage('user', displayText, files.map(f => f.name));
+  stickToBottom = true;
+  addMessage('user', text, files.map(f => f.name));
   input.value = '';
   input.style.height = 'auto';
   pendingFiles = [];
@@ -513,24 +598,29 @@ async function sendMessage() {
   controller = new AbortController();
   const thisController = controller;
   let full = '';
+  const tw = createTypewriter(contentEl);
 
   try {
-    const finish = await streamChat(messages, chat.mode || currentMode, delta => {
+    // Code: короткая пауза, как будто модель «думает».
+    if (chat.mode === 'code') await delay(700, controller.signal);
+
+    const finish = await streamChat(messages, chat.mode, delta => {
       full += delta;
-      contentEl.innerHTML = renderMarkdown(full);
-      scrollToBottom();
+      tw.push(delta);
     }, controller.signal);
 
+    await tw.finish();
     if (!full) full = '_(пустой ответ модели)_';
     else if (finish === 'length') full += '\n\n_⚠ Ответ обрезан по лимиту длины._';
     contentEl.innerHTML = renderMarkdown(full);
     chat.messages.push({ role: 'assistant', content: full });
   } catch (err) {
+    tw.stop();
     if (err.name === 'AbortError') {
       if (full) chat.messages.push({ role: 'assistant', content: full });
     } else {
       contentEl.innerHTML = `<p class="error-text">${escapeHtml(errorText(err, err.status))}</p>`;
-      chat.messages.pop(); // вопрос без ответа не сохраняем
+      chat.messages.pop();
     }
   } finally {
     if (controller === thisController) controller = null;
@@ -557,23 +647,111 @@ function openChatFromList(id) {
   openChat(id);
 }
 
+let searchTimer = null;
+
+function escapeRegExp(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+// Подсветка совпадений; текст экранируется, поэтому HTML из чатов не выполнится.
+function highlightText(text, query) {
+  const safe = escapeHtml(text);
+  if (!query) return safe;
+  const re = new RegExp(escapeRegExp(escapeHtml(query)), 'gi');
+  return safe.replace(re, m => `<mark>${m}</mark>`);
+}
+
+function countMatches(text, query) {
+  if (!query) return 0;
+  const t = text.toLowerCase();
+  let n = 0, i = 0;
+  while ((i = t.indexOf(query, i)) !== -1) { n++; i += query.length; }
+  return n;
+}
+
+function snippetAround(text, query, radius) {
+  const i = text.toLowerCase().indexOf(query);
+  if (i < 0) return text.slice(0, radius * 2);
+  const start = Math.max(0, i - radius);
+  const end = Math.min(text.length, i + query.length + radius);
+  return (start > 0 ? '…' : '') + text.slice(start, end).replace(/\s+/g, ' ') + (end < text.length ? '…' : '');
+}
+
+function formatDate(ts) {
+  if (!ts) return '';
+  try { return new Date(ts).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); }
+  catch { return ''; }
+}
+
 function renderSearch(q) {
   const box = document.getElementById('searchResults');
-  const query = (q || '').trim().toLowerCase();
-  const found = chats.filter(c => !query ||
-    (c.title || '').toLowerCase().includes(query) ||
-    c.messages.some(m => (m.content || '').toLowerCase().includes(query)));
   box.innerHTML = '';
-  if (!found.length) {
-    box.innerHTML = `<div class="empty-note">${chats.length ? 'Ничего не найдено' : 'Здесь появятся ваши чаты'}</div>`;
+  const query = (q || '').trim().toLowerCase();
+
+  if (!chats.length) {
+    box.innerHTML = '<div class="empty-note">Здесь появятся ваши чаты</div>';
     return;
   }
-  found.slice(0, 50).forEach(c => {
+
+  const results = [];
+  for (const c of chats) {
+    const title = c.title || 'Новый чат';
+    const msgs = c.messages || [];
+    if (!query) {
+      results.push({ c, title, count: 0, snippet: (msgs[0] && msgs[0].content) || '' });
+      continue;
+    }
+    let count = countMatches(title, query);
+    let snippet = null;
+    if (count) snippet = title;
+    for (const m of msgs) {
+      const text = (m.content || '') + ' ' + ((m.files || []).join(' '));
+      const n = countMatches(text, query);
+      if (n) {
+        count += n;
+        if (snippet === null || snippet === title) snippet = snippetAround(text, query, 60);
+      }
+    }
+    if (count) results.push({ c, title, count, snippet: snippet || title });
+  }
+
+  if (!results.length) {
+    box.innerHTML = '<div class="empty-note">Ничего не найдено</div>';
+    return;
+  }
+
+  const head = document.createElement('div');
+  head.className = 'search-count';
+  head.textContent = query
+    ? `Найдено чатов: ${results.length}`
+    : `Чатов: ${results.length}`;
+  box.appendChild(head);
+
+  results.slice(0, 100).forEach(r => {
     const el = document.createElement('div');
     el.className = 'search-item';
-    el.innerHTML = `<strong>${escapeHtml(c.title || 'Новый чат')}</strong><span>${escapeHtml((c.messages[0] && c.messages[0].content || '').slice(0, 80))}</span>`;
-    el.addEventListener('click', () => openChatFromList(c.id));
+    const meta = [formatDate(r.c.updatedAt), query ? `совпадений: ${r.count}` : ''].filter(Boolean).join(' · ');
+    el.innerHTML = `
+      <strong>${highlightText(r.title, query)}</strong>
+      <div class="search-meta">${escapeHtml(meta)}</div>
+      <div class="search-snippet">${highlightText(r.snippet, query)}</div>`;
+    el.addEventListener('click', () => openChatFromList(r.c.id));
     box.appendChild(el);
+  });
+}
+
+function onSearchInput(v) {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => renderSearch(v), 120);
+}
+
+const searchInputEl = document.getElementById('searchInput');
+if (searchInputEl) {
+  searchInputEl.addEventListener('input', e => onSearchInput(e.target.value));
+  searchInputEl.addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      const first = document.querySelector('#searchResults .search-item');
+      if (first) first.click();
+    }
+    if (e.key === 'Escape') { searchInputEl.value = ''; renderSearch(''); }
   });
 }
 

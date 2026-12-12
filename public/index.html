@@ -111,6 +111,7 @@
         </div>
         <div class="messages" id="messages"></div>
       </div>
+      <button class="jump-btn" id="jumpBtn" type="button" hidden onclick="jumpToBottom()" aria-label="Вниз к последнему сообщению">↓</button>
 
       <div class="input-area">
         <div class="input-wrapper">
@@ -158,7 +159,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="20" height="20">
             <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
           </svg>
-          <input type="text" placeholder="Поиск по чатам..." id="searchInput" oninput="renderSearch(this.value)" />
+          <input type="text" placeholder="Поиск по чатам..." id="searchInput" />
         </div>
         <div class="search-results" id="searchResults"></div>
       </div>
