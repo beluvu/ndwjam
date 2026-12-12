@@ -2,14 +2,11 @@
 
 const CHAT_ENDPOINT = '/api/chat';
 
-// Должен совпадать с ALLOWED_MODELS в functions/api/chat.js
-const MODELS = [
-  { id: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B',          group: 'Meta Llama' },
-  { id: 'llama-3.1-8b-instant',    label: 'Llama 3.1 8B · быстрая', group: 'Meta Llama' },
-  { id: 'openai/gpt-oss-120b',     label: 'GPT-OSS 120B',           group: 'OpenAI GPT' },
-  { id: 'openai/gpt-oss-20b',      label: 'GPT-OSS 20B · быстрая',  group: 'OpenAI GPT' },
-  { id: 'qwen/qwen3.8-27b',        label: 'Qwen 3.8 27B · preview', group: 'Qwen' },
-];
+// Режимы. Сервер (worker.js) сам выбирает модель по имени режима.
+const MODES = {
+  fast: { label: 'Fast', title: 'Быстрые короткие ответы' },
+  code: { label: 'Code', title: 'Код быстро, без лишней теории' },
+};
 
 const MAX_HISTORY = 12;             // сообщений из истории уходит в модель
 const MAX_FILES = 5;
@@ -18,10 +15,11 @@ const MAX_CHATS = 30;
 const TEXT_EXT = /\.(txt|md|csv|tsv|json|js|jsx|ts|tsx|py|html?|css|scss|xml|ya?ml|log|sql|java|c|h|cpp|hpp|cs|go|rs|php|rb|sh|ini|toml|vue|svelte|kt|swift|r|tex)$/i;
 
 const CHATS_KEY = 'neuro.chats';
-const MODEL_KEY = 'neuro.model';
+const MODE_KEY = 'neuro.mode';
 
 const input = document.getElementById('input');
 const sendBtn = document.getElementById('sendBtn');
+const modeSwitch = document.getElementById('modeSwitch');
 const messagesEl = document.getElementById('messages');
 const welcomeEl = document.getElementById('welcome');
 const chatArea = document.getElementById('chatArea');
@@ -49,8 +47,8 @@ let pendingFiles = [];       // [{name, size, text}]
 let controller = null;
 let busy = false;
 
-let currentModel = store.get(MODEL_KEY) || MODELS[0].id;
-if (!MODELS.some(m => m.id === currentModel)) currentModel = MODELS[0].id;
+let currentMode = store.get(MODE_KEY) || 'fast';
+if (!MODES[currentMode]) currentMode = 'fast';
 
 /* ---------- Helpers ---------- */
 
@@ -170,28 +168,25 @@ function switchTab(tabName) {
   overlay.classList.remove('visible');
 }
 
-/* ---------- Model picker ---------- */
+/* ---------- Mode switch (Fast / Code) ---------- */
 
-function buildModelSelect() {
-  const sel = document.getElementById('modelSelect');
-  const groups = {};
-  MODELS.forEach(m => { (groups[m.group] = groups[m.group] || []).push(m); });
-  Object.entries(groups).forEach(([group, list]) => {
-    const og = document.createElement('optgroup');
-    og.label = group;
-    list.forEach(m => {
-      const o = document.createElement('option');
-      o.value = m.id;
-      o.textContent = m.label;
-      og.appendChild(o);
-    });
-    sel.appendChild(og);
+function setMode(mode) {
+  if (!MODES[mode]) return;
+  currentMode = mode;
+  store.set(MODE_KEY, mode);
+  modeSwitch.querySelectorAll('.mode-btn').forEach(b => {
+    const on = b.dataset.mode === mode;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
-  sel.value = currentModel;
-  sel.addEventListener('change', e => {
-    currentModel = e.target.value;
-    store.set(MODEL_KEY, currentModel);
+}
+
+function setupModeSwitch() {
+  modeSwitch.querySelectorAll('.mode-btn').forEach(b => {
+    b.setAttribute('title', MODES[b.dataset.mode].title);
+    b.addEventListener('click', () => setMode(b.dataset.mode));
   });
+  setMode(currentMode);
 }
 
 /* ---------- Sidebar: saved chats ---------- */
@@ -218,8 +213,7 @@ function openChat(id) {
   if (!chat) return;
   abortCurrent();
   currentChat = chat;
-  currentModel = chat.model || currentModel;
-  document.getElementById('modelSelect').value = currentModel;
+  setMode(chat.mode || currentMode);
   pendingFiles = [];
   renderFileChips();
   renderConversation();
@@ -427,11 +421,11 @@ function errorText(err, status) {
   return 'Ошибка: ' + ((err && err.message) || 'неизвестная ошибка');
 }
 
-async function streamChat(messages, model, onDelta, signal) {
+async function streamChat(messages, mode, onDelta, signal) {
   const res = await fetch(CHAT_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model, messages }),
+    body: JSON.stringify({ mode, messages }),
     signal,
   });
 
@@ -449,6 +443,7 @@ async function streamChat(messages, model, onDelta, signal) {
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buf = '';
+  let finish = null;
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -459,14 +454,16 @@ async function streamChat(messages, model, onDelta, signal) {
       buf = buf.slice(idx + 1);
       if (!line.startsWith('data:')) continue;
       const data = line.slice(5).trim();
-      if (data === '[DONE]') return;
+      if (data === '[DONE]') return finish;
       try {
         const json = JSON.parse(data);
-        const delta = json.choices && json.choices[0] && json.choices[0].delta;
-        if (delta && delta.content) onDelta(delta.content);
+        const choice = json.choices && json.choices[0];
+        if (choice && choice.delta && choice.delta.content) onDelta(choice.delta.content);
+        if (choice && choice.finish_reason) finish = choice.finish_reason;
       } catch { /* битый кусок */ }
     }
   }
+  return finish;
 }
 
 async function sendMessage() {
@@ -475,11 +472,11 @@ async function sendMessage() {
   if (!text && pendingFiles.length === 0) return;
 
   if (!currentChat) {
-    currentChat = { id: Date.now().toString(36), title: '', model: currentModel, messages: [], updatedAt: 0 };
+    currentChat = { id: Date.now().toString(36), title: '', mode: currentMode, messages: [], updatedAt: 0 };
     chats.unshift(currentChat);
   }
   const chat = currentChat;
-  chat.model = currentModel;
+  chat.mode = currentMode;
 
   // Текст файлов уходит модели, в интерфейсе показываем только имена.
   const files = pendingFiles.slice();
@@ -518,13 +515,14 @@ async function sendMessage() {
   let full = '';
 
   try {
-    await streamChat(messages, currentModel, delta => {
+    const finish = await streamChat(messages, chat.mode || currentMode, delta => {
       full += delta;
       contentEl.innerHTML = renderMarkdown(full);
       scrollToBottom();
     }, controller.signal);
 
     if (!full) full = '_(пустой ответ модели)_';
+    else if (finish === 'length') full += '\n\n_⚠ Ответ обрезан по лимиту длины._';
     contentEl.innerHTML = renderMarkdown(full);
     chat.messages.push({ role: 'assistant', content: full });
   } catch (err) {
@@ -601,7 +599,7 @@ function renderLibrary() {
 
 /* ---------- Init ---------- */
 
-buildModelSelect();
+setupModeSwitch();
 renderSidebar();
 renderFileChips();
 renderConversation();

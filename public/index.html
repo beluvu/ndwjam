@@ -79,9 +79,7 @@
             <path d="M3 12h18M3 6h18M3 18h18"/>
           </svg>
         </button>
-        <div class="model-picker">
-          <select id="modelSelect" class="model-select" aria-label="Модель"></select>
-        </div>
+
       </div>
     </div>
 
@@ -91,7 +89,7 @@
         <div class="welcome" id="welcome">
           <div class="welcome-logo"><img src="logo.png" alt="Ash AI" class="brand-img" /></div>
           <h1>Чем могу помочь?</h1>
-          <p>Модели Llama, GPT-OSS и Qwen — выберите модель сверху</p>
+          <p>Выберите режим Fast или Code под полем ввода</p>
           <div class="suggestions">
             <div class="suggestion" onclick="ask('Объясни, как работают трансформеры в нейросетях')">
               Объясни трансформеры
@@ -131,6 +129,10 @@
               onkeydown="handleKey(event)"
               oninput="autoResize(this)"
             ></textarea>
+            <div class="mode-switch" id="modeSwitch" role="group" aria-label="Режим ответа">
+              <button type="button" class="mode-btn" data-mode="fast" aria-pressed="true">Fast</button>
+              <button type="button" class="mode-btn" data-mode="code" aria-pressed="false">Code</button>
+            </div>
             <button class="send-btn" id="sendBtn" onclick="sendMessage()" disabled aria-label="Отправить">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                 <path d="M12 19V5M5 12l7-7 7 7"/>

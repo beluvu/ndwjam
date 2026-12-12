@@ -3,22 +3,27 @@
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 
-// Должен совпадать с MODELS в public/app.js
-const ALLOWED_MODELS = new Set([
-  'llama-3.3-70b-versatile',
-  'llama-3.1-8b-instant',
-  'openai/gpt-oss-120b',
-  'openai/gpt-oss-20b',
-  'qwen/qwen3.8-27b',
-]);
+// Режимы: клиент присылает только имя режима, модель и параметры выбирает сервер.
+// Название бота — в BRAND (поменяйте здесь и в index.html, см. README).
+const BRAND = 'Ash AI';
 
-const SYSTEM_PROMPT =
-  'Ты — Ash AI, полезный ИИ-ассистент. Отвечай на языке пользователя (по умолчанию — русский). ' +
-  'Пиши понятно, структурированно, код оформляй блоками с указанием языка.';
+const MODES = {
+  fast: {
+    model: 'openai/gpt-oss-20b',
+    reasoning_effort: 'low',
+    max_tokens: 4096,
+    system: `Ты — ${BRAND}. Отвечай кратко и по делу, на языке пользователя (по умолчанию — русский). Без лишних вступлений.`,
+  },
+  code: {
+    model: 'openai/gpt-oss-120b',
+    reasoning_effort: 'medium',
+    max_tokens: 8192,
+    system: `Ты — ${BRAND}, помощник по коду. Пиши рабочий код быстро, без лишней теории: сначала код, затем короткое пояснение. Код оформляй блоками с указанием языка. Отвечай на языке пользователя (по умолчанию — русский).`,
+  },
+};
 
 const MAX_MESSAGES = 30;
 const MAX_CHARS_PER_MESSAGE = 60000;
-const MAX_OUTPUT_TOKENS = 2048;
 
 function json(status, body) {
   return new Response(JSON.stringify(body), {
@@ -43,9 +48,10 @@ async function handleChat(request, env) {
     return json(400, { error: { message: 'Invalid JSON' } });
   }
 
-  const { model, messages } = body || {};
-  if (!ALLOWED_MODELS.has(model)) {
-    return json(400, { error: { message: 'Model not allowed' } });
+  const { mode, messages } = body || {};
+  const cfg = MODES[mode];
+  if (!cfg) {
+    return json(400, { error: { message: 'Unknown mode' } });
   }
   if (!Array.isArray(messages) || messages.length === 0 || messages.length > MAX_MESSAGES) {
     return json(400, { error: { message: 'Bad messages' } });
@@ -69,11 +75,12 @@ async function handleChat(request, env) {
       Authorization: `Bearer ${env.GROQ_API_KEY}`,
     },
     body: JSON.stringify({
-      model,
-      messages: [{ role: 'system', content: SYSTEM_PROMPT }, ...clean],
+      model: cfg.model,
+      messages: [{ role: 'system', content: cfg.system }, ...clean],
       stream: true,
       temperature: 0.7,
-      max_tokens: MAX_OUTPUT_TOKENS,
+      max_tokens: cfg.max_tokens,
+      reasoning_effort: cfg.reasoning_effort,
     }),
   });
 
